@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#050816" />
+  <title>粒子游乐场 · Particle Playground</title>
+  <meta name="description" content="一个解压的粒子画布：烟花、引力、喷泉三种玩法，移动、点击、长按就能把夜空揉成一团光。" />
+  <style>
+    :root {
+      --ink: #eef3ff;
+      --ink-dim: rgba(196, 212, 255, 0.62);
+      --line: rgba(255, 255, 255, 0.12);
+      --glass: rgba(14, 20, 46, 0.62);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body { height: 100%; }
+
+    body {
+      font-family: "Bahnschrift", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+      color: var(--ink);
+      background: radial-gradient(120% 90% at 50% 0%, #0e1738 0%, #080d22 45%, #04060f 100%);
+      overflow: hidden;
+      min-height: 100dvh;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    .vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(78% 68% at 50% 45%, transparent 42%, rgba(2, 4, 12, 0.55) 100%);
+      z-index: 1;
+    }
+
+    .brand, .panel, .hint, .stats, .kbd-tips {
+      position: fixed;
+      z-index: 3;
+      transition: opacity 0.35s ease, transform 0.35s ease;
+    }
+
+    body.ui-hidden .brand,
+    body.ui-hidden .panel,
+    body.ui-hidden .hint,
+    body.ui-hidden .stats,
+    body.ui-hidden .kbd-tips {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* ---------- 标题 ---------- */
+    .brand {
+      top: 26px;
+      left: 30px;
+      pointer-events: none;
+    }
+
+    .brand h1 {
+      font-size: 1.16rem;
+      font-weight: 600;
+      letter-spacing: 0.32em;
+      background: linear-gradient(120deg, #ffffff, #9fc2ff 60%, #c9a6ff);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .brand p {
+      margin-top: 8px;
+      font-size: 0.72rem;
+      letter-spacing: 0.16em;
+      color: var(--ink-dim);
+    }
+
+    /* ---------- 中央提示 ---------- */
+    .hint {
+      left: 50%;
+      top: 46%;
+      transform: translate(-50%, -50%);
+      padding: 12px 24px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: rgba(10, 15, 36, 0.5);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      font-size: 0.8rem;
+      letter-spacing: 0.18em;
+      color: rgba(214, 228, 255, 0.85);
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .hint.gone { opacity: 0; }
+
+    /* ---------- 控制条 ---------- */
+    .panel {
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%);
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px 18px;
+      max-width: min(1080px, calc(100vw - 32px));
+      padding: 14px 18px;
+      border-radius: 22px;
+      border: 1px solid var(--line);
+      background: var(--glass);
+      backdrop-filter: blur(20px) saturate(150%);
+      -webkit-backdrop-filter: blur(20px) saturate(150%);
+      box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    }
+
+    .group { display: flex; align-items: center; gap: 8px; }
+
+    .divider {
+      width: 1px;
+      height: 26px;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    button {
+      font: inherit;
+      color: var(--ink-dim);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid transparent;
+      border-radius: 12px;
+      padding: 8px 14px;
+      font-size: 0.8rem;
+      letter-spacing: 0.12em;
+      cursor: pointer;
+      transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+    }
+
+    button:hover { color: #ffffff; background: rgba(255, 255, 255, 0.11); }
+    button:active { transform: scale(0.96); }
+
+    button.active {
+      color: #071026;
+      background: linear-gradient(135deg, #8fd8ff, #9aa8ff);
+      font-weight: 600;
+    }
+
+    button.ghost.active {
+      color: #8fd8ff;
+      background: rgba(143, 216, 255, 0.12);
+      border-color: rgba(143, 216, 255, 0.4);
+      font-weight: 500;
+    }
+
+    /* 配色圆点 */
+    .swatch {
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      background: var(--c);
+      box-shadow: 0 0 12px rgba(255, 255, 255, 0.12);
+    }
+
+    .swatch.active {
+      border-color: #ffffff;
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.16), 0 0 16px rgba(160, 200, 255, 0.6);
+    }
+
+    .swatch[data-palette="rainbow"] { --c: conic-gradient(#ff6b6b, #ffd166, #8affc1, #6bc5ff, #c39bff, #ff6b6b); }
+    .swatch[data-palette="ice"] { --c: linear-gradient(135deg, #7fe3ff, #4f8cff); }
+    .swatch[data-palette="sunset"] { --c: linear-gradient(135deg, #ffd166, #ff6b4a); }
+    .swatch[data-palette="violet"] { --c: linear-gradient(135deg, #e0a6ff, #8a5cff); }
+
+    /* 滑杆 */
+    .slider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.74rem;
+      letter-spacing: 0.14em;
+      color: var(--ink-dim);
+    }
+
+    .slider output {
+      min-width: 38px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      color: rgba(214, 228, 255, 0.9);
+      letter-spacing: 0;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 110px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #8fd8ff, #9aa8ff);
+      box-shadow: 0 0 10px rgba(143, 216, 255, 0.8);
+      border: none;
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #8fd8ff, #9aa8ff);
+      box-shadow: 0 0 10px rgba(143, 216, 255, 0.8);
+      border: none;
+    }
+
+    /* ---------- 状态与快捷键 ---------- */
+    .stats {
+      right: 26px;
+      top: 30px;
+      font-size: 0.7rem;
+      letter-spacing: 0.14em;
+      color: rgba(170, 190, 240, 0.5);
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+    }
+
+    .kbd-tips {
+      left: 30px;
+      bottom: 28px;
+      font-size: 0.68rem;
+      line-height: 1.9;
+      letter-spacing: 0.1em;
+      color: rgba(170, 190, 240, 0.4);
+      pointer-events: none;
+    }
+
+    .kbd-tips b {
+      font-weight: 500;
+      color: rgba(200, 218, 255, 0.66);
+      padding: 1px 6px;
+      margin-right: 4px;
+      border-radius: 5px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    @media (max-width: 760px) {
+      .brand { top: 20px; left: 20px; }
+      .brand h1 { font-size: 1rem; letter-spacing: 0.24em; }
+      .brand p { font-size: 0.66rem; }
+      .stats { top: 24px; right: 18px; font-size: 0.64rem; }
+      .kbd-tips { display: none; }
+      .panel { gap: 10px 12px; padding: 12px; bottom: 16px; border-radius: 18px; }
+      button { padding: 7px 11px; font-size: 0.74rem; }
+      input[type="range"] { width: 84px; }
+      .divider { display: none; }
+      .hint { font-size: 0.7rem; letter-spacing: 0.1em; padding: 10px 18px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="stage"></canvas>
+  <div class="vignette"></div>
+
+  <header class="brand">
+    <h1>粒子游乐场</h1>
+    <p>移动 · 点击 · 长按，把夜空揉成一团光</p>
+  </header>
+
+  <div class="hint" id="hint">移动鼠标试试 · 点击放烟花 · 空格有惊喜</div>
+
+  <div class="stats" id="stats">0 粒子</div>
+
+  <div class="kbd-tips">
+    <div><b>空格</b>满屏烟花　<b>C</b>清空　<b>H</b>隐藏界面</div>
+    <div><b>1</b>烟花　<b>2</b>引力　<b>3</b>喷泉　<b>A</b>自动</div>
+  </div>
+
+  <div class="panel" id="panel">
+    <div class="group" id="modes">
+      <button data-mode="fireworks" class="active" type="button">烟花</button>
+      <button data-mode="gravity" type="button">引力</button>
+      <button data-mode="fountain" type="button">喷泉</button>
+    </div>
+    <div class="divider"></div>
+    <div class="group" id="palettes">
+      <button class="swatch active" data-palette="rainbow" type="button" aria-label="彩虹配色" title="彩虹"></button>
+      <button class="swatch" data-palette="ice" type="button" aria-label="冰蓝配色" title="冰蓝"></button>
+      <button class="swatch" data-palette="sunset" type="button" aria-label="落日配色" title="落日"></button>
+      <button class="swatch" data-palette="violet" type="button" aria-label="紫罗兰配色" title="紫罗兰"></button>
+    </div>
+    <div class="divider"></div>
+    <label class="slider">数量
+      <input id="countRange" type="range" min="400" max="4000" step="100" value="1600" />
+      <output id="countOut">1600</output>
+    </label>
+    <label class="slider">重力
+      <input id="gravityRange" type="range" min="0" max="100" value="35" />
+      <output id="gravityOut">0.35</output>
+    </label>
+    <div class="divider"></div>
+    <div class="group">
+      <button id="autoBtn" class="ghost active" type="button">自动</button>
+      <button id="clearBtn" type="button">清空</button>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+    const TAU = Math.PI * 2;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    const settings = {
+      mode: 'fireworks',       // fireworks | gravity | fountain
+      palette: 'rainbow',      // rainbow | ice | sunset | violet
+      maxParticles: reduceMotion ? 800 : 1600,
+      gravity: 0.35,
+      auto: !reduceMotion,
+    };
+
+    const PALETTES = {
+      rainbow: [0, 360],
+      ice: [180, 222],
+      sunset: [2, 46],
+      violet: [258, 312],
+    };
+
+    let W = 0;
+    let H = 0;
+    let stars = [];
+    const particles = [];
+    const rockets = [];
+    const pointer = { x: 0, y: 0, px: 0, py: 0, active: false, down: false, moved: false };
+
+    /* ---------- 发光粒子贴图：预先渲染，避免每帧 shadowBlur ---------- */
+    const SPRITE = 64;
+    const spriteCache = new Map();
+
+    function getSprite(hue) {
+      const key = ((Math.round(hue / 12) * 12) % 360 + 360) % 360;
+      let sprite = spriteCache.get(key);
+      if (sprite) return sprite;
+      sprite = document.createElement('canvas');
+      sprite.width = sprite.height = SPRITE;
+      const c = sprite.getContext('2d');
+      const g = c.createRadialGradient(SPRITE / 2, SPRITE / 2, 0, SPRITE / 2, SPRITE / 2, SPRITE / 2);
+      g.addColorStop(0, `hsla(${key}, 100%, 88%, 1)`);
+      g.addColorStop(0.18, `hsla(${key}, 100%, 68%, 0.9)`);
+      g.addColorStop(0.42, `hsla(${key}, 100%, 58%, 0.32)`);
+      g.addColorStop(1, `hsla(${key}, 100%, 50%, 0)`);
+      c.fillStyle = g;
+      c.fillRect(0, 0, SPRITE, SPRITE);
+      spriteCache.set(key, sprite);
+      return sprite;
+    }
+
+    function pickHue() {
+      const [a, b] = PALETTES[settings.palette] || PALETTES.rainbow;
+      return a + Math.random() * (b - a);
+    }
+
+    /* ---------- 尺寸与星空 ---------- */
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth;
+      H = window.innerHeight;
+      canvas.width = Math.round(W * dpr);
+      canvas.height = Math.round(H * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      stars = Array.from({ length: Math.round(Math.min(150, Math.max(50, (W * H) / 16000))) }, () => ({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: Math.random() * 1.1 + 0.3,
+        a: Math.random() * 0.35 + 0.12,
+      }));
+      ctx.fillStyle = '#050816';
+      ctx.fillRect(0, 0, W, H);
+      if (!pointer.moved) {
+        pointer.x = pointer.px = W / 2;
+        pointer.y = pointer.py = H / 2;
+      }
+    }
+
+    /* ---------- 粒子 ---------- */
+    function addParticle(p) {
+      if (particles.length >= settings.maxParticles) {
+        particles.splice(0, particles.length - settings.maxParticles + 1);
+      }
+      particles.push(p);
+    }
+
+    function spawn(x, y, vx, vy, opts = {}) {
+      addParticle({
+        x, y, vx, vy,
+        life: opts.life || 70,
+        maxLife: opts.life || 70,
+        size: opts.size || 14,
+        hue: opts.hue !== undefined ? opts.hue : pickHue(),
+        drag: opts.drag !== undefined ? opts.drag : 0.985,
+        grav: opts.grav !== undefined ? opts.grav : 1,
+        orbit: opts.orbit || false,
+      });
+    }
+
+    // 烟花爆炸：一圈速度相近 + 少量乱速，形状更饱满
+    function burst(x, y, power = 1, count = 90) {
+      const base = pickHue();
+      const ring = Math.random() < 0.5;
+      const n = Math.round(count * (reduceMotion ? 0.5 : 1));
+      for (let i = 0; i < n; i++) {
+        const angle = (i / n) * TAU + Math.random() * 0.16;
+        const speed = (ring ? 4.6 + Math.random() * 0.8 : Math.pow(Math.random(), 0.5) * 6.4 + 0.6) * power;
+        spawn(x, y, Math.cos(angle) * speed, Math.sin(angle) * speed, {
+          life: 62 + Math.random() * 55,
+          size: 9 + Math.random() * 12,
+          hue: base + (Math.random() - 0.5) * 34,
+          drag: 0.982,
+        });
+      }
+    }
+
+    function trail(x, y, dx, dy) {
+      const n = Math.min(6, 2 + Math.round(Math.hypot(dx, dy) / 6));
+      for (let i = 0; i < n; i++) {
+        spawn(
+          x + (Math.random() - 0.5) * 8,
+          y + (Math.random() - 0.5) * 8,
+          dx * 0.08 + (Math.random() - 0.5) * 1.2,
+          dy * 0.08 + (Math.random() - 0.5) * 1.2,
+          { life: 26 + Math.random() * 26, size: 7 + Math.random() * 9, drag: 0.94, grav: 0.25 },
+        );
+      }
+    }
+
+    function launchRocket(tx, ty) {
+      const x = tx !== undefined ? tx : W * (0.12 + Math.random() * 0.76);
+      const targetY = ty !== undefined ? ty : H * (0.16 + Math.random() * 0.34);
+      rockets.push({
+        x,
+        y: H + 10,
+        vx: (Math.random() - 0.5) * 1.2,
+        vy: -(Math.sqrt(Math.max(0, H - targetY)) * 0.32 + 4),
+        targetY,
+        hue: pickHue(),
+      });
+    }
+
+    function fountainJet(x, strong) {
+      const n = strong ? 26 : 5;
+      for (let i = 0; i < n; i++) {
+        const spread = strong ? 4.4 : 2.9;
+        spawn(x + (Math.random() - 0.5) * 12, H - 6, (Math.random() - 0.5) * spread, -(7.5 + Math.random() * (strong ? 8.5 : 4.5)), {
+          life: 100 + Math.random() * 55,
+          size: 8 + Math.random() * 10,
+          drag: 0.992,
+          grav: 1.35,
+        });
+      }
+    }
+
+    function seedAmbient(n) {
+      for (let i = 0; i < n; i++) {
+        spawn(Math.random() * W, Math.random() * H, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2, {
+          life: 200 + Math.random() * 400,
+          size: 6 + Math.random() * 8,
+          drag: 1,
+          grav: 0,
+          orbit: true,
+        });
+      }
+    }
+
+    function shockwave(x, y) {
+      // 引力模式：点击把周围粒子推开，同时补一团新粒子
+      for (const p of particles) {
+        const dx = p.x - x;
+        const dy = p.y - y;
+        const d = Math.hypot(dx, dy) || 1;
+        if (d < 280) {
+          const f = (1 - d / 280) * 9;
+          p.vx += (dx / d) * f;
+          p.vy += (dy / d) * f;
+        }
+      }
+      burst(x, y, 0.75, 60);
+    }
+
+    function clearAll() {
+      particles.length = 0;
+      rockets.length = 0;
+    }
+
+    /* ---------- 主循环 ---------- */
+    let lastAuto = 0;
+    let lastStats = 0;
+    let frames = 0;
+    let fps = 60;
+    let prev = 0;
+
+    function step(ts) {
+      const dt = prev ? Math.min(2.4, (ts - prev) / 16.667) : 1;
+      prev = ts;
+      const g = settings.gravity * 0.12;
+      const mode = settings.mode;
+
+      // 拖影：用半透明底色覆盖上一帧
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = mode === 'gravity' ? 'rgba(5, 8, 22, 0.3)' : 'rgba(5, 8, 22, 0.2)';
+      ctx.fillRect(0, 0, W, H);
+
+      // 背景星点
+      for (const s of stars) {
+        ctx.globalAlpha = s.a;
+        ctx.fillStyle = '#cfe0ff';
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, TAU);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      // 自动演出
+      if (settings.auto && ts - lastAuto > 1050) {
+        lastAuto = ts;
+        if (mode === 'fireworks') launchRocket();
+        if (mode === 'gravity') seedAmbient(6);
+        if (mode === 'fountain' && Math.random() < 0.35) burst(W * Math.random(), H * (0.2 + Math.random() * 0.3), 0.7, 50);
+      }
+
+      // 喷泉持续喷射
+      if (mode === 'fountain' && (settings.auto || pointer.down)) {
+        fountainJet(pointer.active ? pointer.x : W / 2 + Math.sin(ts / 1600) * W * 0.25, pointer.down);
+      }
+
+      // 火箭上升
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = rockets.length - 1; i >= 0; i--) {
+        const r = rockets[i];
+        r.x += r.vx * dt;
+        r.y += r.vy * dt;
+        r.vy += g * 0.5 * dt;
+        spawn(r.x, r.y, (Math.random() - 0.5) * 0.5, Math.random() * 0.8, {
+          life: 22, size: 9, hue: r.hue, drag: 0.92, grav: 0.2,
+        });
+        if (r.y <= r.targetY || r.vy > -1) {
+          burst(r.x, r.y, 1, 96);
+          rockets.splice(i, 1);
+        }
+      }
+
+      // 粒子更新与绘制
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+
+        if (mode === 'gravity') {
+          if (pointer.active) {
+            const dx = pointer.x - p.x;
+            const dy = pointer.y - p.y;
+            const d2 = dx * dx + dy * dy;
+            const d = Math.sqrt(d2) || 1;
+            if (d < 340) {
+              const f = (pointer.down ? -0.5 : 0.32) * (1 - d / 340) * dt;
+              p.vx += (dx / d) * f * 3;
+              p.vy += (dy / d) * f * 3;
+            }
+          }
+          p.vx *= Math.pow(0.985, dt);
+          p.vy *= Math.pow(0.985, dt);
+        } else {
+          const drag = Math.pow(p.drag, dt);
+          p.vx *= drag;
+          p.vy = p.vy * drag + g * p.grav * dt;
+        }
+
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.life -= dt * (p.orbit ? 0.35 : 1);
+
+        if (mode === 'gravity') {
+          // 引力模式边缘回绕，粒子不会全部掉出屏幕
+          if (p.x < -20) p.x = W + 20;
+          if (p.x > W + 20) p.x = -20;
+          if (p.y < -20) p.y = H + 20;
+          if (p.y > H + 20) p.y = -20;
+          if (p.life <= 0) p.life = p.maxLife; // 常驻粒子循环
+        }
+
+        if (p.life <= 0 || p.y > H + 60) {
+          particles.splice(i, 1);
+          continue;
+        }
+
+        const ratio = p.life / p.maxLife;
+        const size = p.size * (0.45 + ratio * 0.75);
+        ctx.globalAlpha = Math.min(1, ratio * 1.6);
+        ctx.drawImage(getSprite(p.hue), p.x - size / 2, p.y - size / 2, size, size);
+      }
+
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
+
+      // 统计
+      frames++;
+      if (ts - lastStats > 500) {
+        fps = Math.round((frames * 1000) / (ts - lastStats));
+        frames = 0;
+        lastStats = ts;
+        statsEl.textContent = `${particles.length} 粒子 · ${fps} FPS`;
+      }
+    }
+
+    function loop(ts) {
+      step(ts);
+      window.requestAnimationFrame(loop);
+    }
+
+    /* ---------- 交互 ---------- */
+    const hintEl = document.getElementById('hint');
+    const statsEl = document.getElementById('stats');
+    let hintTimer = window.setTimeout(() => hintEl.classList.add('gone'), 6000);
+
+    function dismissHint() {
+      hintEl.classList.add('gone');
+      window.clearTimeout(hintTimer);
+    }
+
+    function onMove(x, y) {
+      pointer.px = pointer.x;
+      pointer.py = pointer.y;
+      pointer.x = x;
+      pointer.y = y;
+      pointer.active = true;
+      const dx = x - pointer.px;
+      const dy = y - pointer.py;
+      if (!pointer.moved) {
+        pointer.moved = true;
+        return;
+      }
+      if (settings.mode !== 'gravity') trail(x, y, dx, dy);
+      else if (Math.hypot(dx, dy) > 4) trail(x, y, dx * 0.4, dy * 0.4);
+    }
+
+    function onDown(x, y) {
+      dismissHint();
+      pointer.down = true;
+      onMove(x, y);
+      if (settings.mode === 'fireworks') burst(x, y, 1, 96);
+      else if (settings.mode === 'gravity') shockwave(x, y);
+      else burst(x, y, 0.8, 60);
+    }
+
+    canvas.addEventListener('pointermove', (e) => onMove(e.clientX, e.clientY));
+    canvas.addEventListener('pointerdown', (e) => {
+      canvas.setPointerCapture(e.pointerId);
+      onDown(e.clientX, e.clientY);
+    });
+    canvas.addEventListener('pointerup', () => { pointer.down = false; });
+    canvas.addEventListener('pointercancel', () => { pointer.down = false; });
+    canvas.addEventListener('pointerleave', () => { pointer.active = false; pointer.down = false; });
+
+    /* ---------- 控件 ---------- */
+    function setMode(mode) {
+      settings.mode = mode;
+      document.querySelectorAll('#modes button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+      clearAll();
+      if (mode === 'gravity') seedAmbient(Math.round(settings.maxParticles * 0.35));
+      if (mode === 'fireworks') launchRocket(W / 2, H * 0.3);
+      dismissHint();
+    }
+
+    document.querySelectorAll('#modes button').forEach((b) => {
+      b.addEventListener('click', () => setMode(b.dataset.mode));
+    });
+
+    document.querySelectorAll('#palettes button').forEach((b) => {
+      b.addEventListener('click', () => {
+        settings.palette = b.dataset.palette;
+        document.querySelectorAll('#palettes button').forEach((x) => x.classList.toggle('active', x === b));
+      });
+    });
+
+    const countRange = document.getElementById('countRange');
+    const countOut = document.getElementById('countOut');
+    countRange.value = String(settings.maxParticles);
+    countOut.textContent = String(settings.maxParticles);
+    countRange.addEventListener('input', () => {
+      settings.maxParticles = Number(countRange.value);
+      countOut.textContent = countRange.value;
+    });
+
+    const gravityRange = document.getElementById('gravityRange');
+    const gravityOut = document.getElementById('gravityOut');
+    gravityRange.addEventListener('input', () => {
+      settings.gravity = Number(gravityRange.value) / 100;
+      gravityOut.textContent = settings.gravity.toFixed(2);
+    });
+
+    const autoBtn = document.getElementById('autoBtn');
+    autoBtn.classList.toggle('active', settings.auto);
+    autoBtn.addEventListener('click', () => {
+      settings.auto = !settings.auto;
+      autoBtn.classList.toggle('active', settings.auto);
+    });
+
+    document.getElementById('clearBtn').addEventListener('click', clearAll);
+
+    document.addEventListener('keydown', (e) => {
+      if (e.repeat) return;
+      const k = e.key.toLowerCase();
+      if (k === ' ') {
+        e.preventDefault();
+        dismissHint();
+        for (let i = 0; i < 4; i++) {
+          window.setTimeout(() => burst(W * (0.2 + Math.random() * 0.6), H * (0.2 + Math.random() * 0.45), 1.1, 110), i * 130);
+        }
+      } else if (k === 'c') clearAll();
+      else if (k === 'h') document.body.classList.toggle('ui-hidden');
+      else if (k === 'a') autoBtn.click();
+      else if (k === '1') setMode('fireworks');
+      else if (k === '2') setMode('gravity');
+      else if (k === '3') setMode('fountain');
+    });
+
+    /* ---------- 启动 ---------- */
+    window.addEventListener('resize', resize);
+    resize();
+    seedAmbient(40);
+    window.setTimeout(() => launchRocket(W / 2, H * 0.32), 500);
+    window.requestAnimationFrame(loop);
+  })();
+  </script>
+</body>
+</html>
